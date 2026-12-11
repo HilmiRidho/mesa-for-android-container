@@ -1,0 +1,143 @@
+name: Build PanVK (Debian trixie amd64 .deb)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'PanVK branch or tag'
+        required: true
+        default: 'panvk-27.0.0-devel-20261025'
+
+permissions:
+  contents: read
+
+jobs:
+  debian-trixie-amd64:
+    runs-on: ubuntu-24.04
+    container:
+      image: debian:trixie-slim
+      options: --privileged --user root
+
+    steps:
+      - name: Install dependencies
+        run: |
+          sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources
+          apt update
+          apt build-dep -y mesa
+          apt install -y git ccache libxfixes-dev libarchive-dev dpkg-dev
+
+      - name: Cache ccache
+        uses: actions/cache@v6
+        with:
+          path: /root/.ccache
+          key: ccache-panvk-deb-${{ runner.arch }}-trixie-${{ github.run_id }}
+          restore-keys: |
+            ccache-panvk-deb-${{ runner.arch }}-trixie-
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.inputs.tag }}
+          fetch-depth: 0
+
+      - name: Build PanVK
+        shell: bash
+        run: |
+          export CCACHE_DIR=/root/.ccache
+          ccache --max-size=2G
+          cd "$GITHUB_WORKSPACE"
+          meson setup build/ \
+              --prefix=/usr/local \
+              --libdir=lib/x86_64-linux-gnu \
+              -Dplatforms=x11,wayland \
+              -Dgallium-drivers= \
+              -Dgallium-va=disabled \
+              -Dgallium-mediafoundation=disabled \
+              -Dvulkan-drivers=panfrost \
+              -Dvulkan-layers= \
+              -Dgles1=disabled \
+              -Dgles2=disabled \
+              -Dopengl=false \
+              -Dgbm=disabled \
+              -Dglx=disabled \
+              -Dxlib-lease=disabled \
+              -Dpanfrost-kmds=kbase \
+              -Dpanfrost-rust=false \
+              -Degl=disabled \
+              -Dglvnd=disabled \
+              -Dintel-rt=disabled \
+              -Dmicrosoft-clc=disabled \
+              -Dllvm=enabled \
+              -Dvalgrind=disabled \
+              -Dbuild-tests=false \
+              -Dlibunwind=disabled \
+              -Dlmsensors=disabled \
+              -Dandroid-libbacktrace=disabled \
+              -Dbuildtype=release
+          ninja -C build/
+          ccache --show-stats
+
+      - name: Build .deb
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          pkgroot=/tmp/panvk-pkg
+          DESTDIR="$pkgroot" meson install --no-rebuild -C build/
+
+          # Give the ICD its own name so it never clashes with mesa-vulkan-drivers' panfrost_icd.*.json.
+          # The Vulkan loader also scans /usr/local/share/vulkan/icd.d by default.
+          icd_dir="$pkgroot/usr/local/share/vulkan/icd.d"
+          icd_src=$(find "$icd_dir" -name 'panfrost_icd*.json' -print -quit)
+          test -n "$icd_src"
+          mv "$icd_src" "$icd_dir/panvk_kbase_icd.x86_64.json"
+          cat "$icd_dir/panvk_kbase_icd.x86_64.json"
+          grep -q '"library_path": *"/usr/local/lib/x86_64-linux-gnu/libvulkan_panfrost.so"' \
+            "$icd_dir/panvk_kbase_icd.x86_64.json"
+
+          # Nothing may land outside /usr/local, or it could collide with Debian's mesa packages.
+          stray=$(find "$pkgroot" -mindepth 1 -maxdepth 2 ! -path "$pkgroot/usr" ! -path "$pkgroot/usr/local")
+          if [ -n "$stray" ]; then echo "Unexpected files outside /usr/local:"; echo "$stray"; exit 1; fi
+
+          # Debian versions cannot contain '-' in the upstream part; use '~' so devel sorts before release.
+          upstream=$(grep -v '^[[:space:]]*$' VERSION | head -n1 | tr '-' '~')
+          build_date=$(TZ=Asia/Shanghai date +%Y%m%d)
+          version="${upstream}+${build_date}"
+
+          # Let dpkg-shlibdeps work out the real library dependencies.
+          work=/tmp/shlibs && mkdir -p "$work/debian"
+          printf 'Source: panvk\n\nPackage: panvk\nArchitecture: amd64\n' > "$work/debian/control"
+          libs=$(find "$pkgroot" -type f -name '*.so*')
+          depends=$(cd "$work" && dpkg-shlibdeps -O --ignore-missing-info $libs | sed -n 's/^shlibs:Depends=//p')
+
+          mkdir -p "$pkgroot/DEBIAN"
+          cat > "$pkgroot/DEBIAN/control" <<EOF
+          Package: panvk
+          Version: ${version}
+          Architecture: amd64
+          Maintainer: GitHub Actions <actions@github.com>
+          Section: libs
+          Priority: optional
+          Depends: ${depends}, libvulkan1
+          Description: PanVK Vulkan driver for Mali GPUs (kbase)
+           Mesa PanVK built for Debian trixie amd64 from ${{ github.event.inputs.tag }}.
+           Installed under /usr/local with its own ICD (panvk_kbase_icd.x86_64.json),
+           so it can coexist with mesa-vulkan-drivers.
+          EOF
+          sed -i 's/^          //' "$pkgroot/DEBIAN/control"
+
+          deb="panvk_${version}_debian_trixie_amd64.deb"
+          dpkg-deb --root-owner-group --build "$pkgroot" "$deb"
+          dpkg-deb --info "$deb"
+          dpkg-deb --contents "$deb"
+          sha256sum "$deb" > sha256sums.txt
+          cat sha256sums.txt
+
+      - name: Upload .deb
+        uses: actions/upload-artifact@v7
+        with:
+          name: panvk_debian_trixie_amd64
+          path: |
+            *.deb
+            sha256sums.txt
+          retention-days: 90

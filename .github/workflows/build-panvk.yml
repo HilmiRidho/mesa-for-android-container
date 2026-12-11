@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   debian-trixie:
-    runs-on: ubuntu-26.04-arm
+    runs-on: ubuntu-26.04
     container:
       image: debian:trixie-slim
       options: --privileged --user root
@@ -70,7 +70,7 @@ jobs:
           if [[ "$source_ref" =~ ^panvk-.*-devel-([0-9]{8}(-r[0-9]+)?)$ ]]; then
             build_date="${BASH_REMATCH[1]}"
           fi
-          echo "MESA_RELEASE_NAME_SUFFIX=${version}-${build_date}_debian_trixie_arm64" >> "$GITHUB_ENV"
+          echo "MESA_RELEASE_NAME_SUFFIX=${version}-${build_date}_debian_trixie_amd64" >> "$GITHUB_ENV"
 
       - name: Build PanVK
         shell: bash
@@ -139,7 +139,7 @@ jobs:
           retention-days: 90
 
   debian-testing:
-    runs-on: ubuntu-26.04-arm
+    runs-on: ubuntu-26.04
     container:
       image: debian:testing
       options: --privileged --user root
@@ -191,7 +191,7 @@ jobs:
           if [[ "$source_ref" =~ ^panvk-.*-devel-([0-9]{8}(-r[0-9]+)?)$ ]]; then
             build_date="${BASH_REMATCH[1]}"
           fi
-          echo "MESA_RELEASE_NAME_SUFFIX=${version}-${build_date}_debian_testing_arm64" >> "$GITHUB_ENV"
+          echo "MESA_RELEASE_NAME_SUFFIX=${version}-${build_date}_debian_testing_amd64" >> "$GITHUB_ENV"
 
       - name: Build PanVK
         shell: bash
@@ -260,7 +260,7 @@ jobs:
           retention-days: 90
 
   ubuntu-noble:
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Install dependencies
@@ -309,7 +309,7 @@ jobs:
           if [[ "$source_ref" =~ ^panvk-.*-devel-([0-9]{8}(-r[0-9]+)?)$ ]]; then
             build_date="${BASH_REMATCH[1]}"
           fi
-          echo "MESA_RELEASE_NAME_SUFFIX=${version}-${build_date}_ubuntu_noble_arm64" >> "$GITHUB_ENV"
+          echo "MESA_RELEASE_NAME_SUFFIX=${version}-${build_date}_ubuntu_noble_amd64" >> "$GITHUB_ENV"
 
       - name: Build PanVK
         shell: bash
@@ -381,7 +381,7 @@ jobs:
           retention-days: 90
 
   ubuntu-resolute:
-    runs-on: ubuntu-26.04-arm
+    runs-on: ubuntu-26.04
     container:
       image: ubuntu:resolute
       options: --privileged --user root
@@ -433,7 +433,7 @@ jobs:
           if [[ "$source_ref" =~ ^panvk-.*-devel-([0-9]{8}(-r[0-9]+)?)$ ]]; then
             build_date="${BASH_REMATCH[1]}"
           fi
-          echo "MESA_RELEASE_NAME_SUFFIX=${version}-${build_date}_ubuntu_resolute_arm64" >> "$GITHUB_ENV"
+          echo "MESA_RELEASE_NAME_SUFFIX=${version}-${build_date}_ubuntu_resolute_amd64" >> "$GITHUB_ENV"
 
       - name: Build PanVK
         shell: bash
@@ -506,7 +506,7 @@ jobs:
           retention-days: 90
 
   ubuntu-rolling:
-    runs-on: ubuntu-26.04-arm
+    runs-on: ubuntu-26.04
     container:
       image: ubuntu:rolling
       options: --privileged --user root
@@ -558,7 +558,7 @@ jobs:
           if [[ "$source_ref" =~ ^panvk-.*-devel-([0-9]{8}(-r[0-9]+)?)$ ]]; then
             build_date="${BASH_REMATCH[1]}"
           fi
-          echo "MESA_RELEASE_NAME_SUFFIX=${version}-${build_date}_ubuntu_rolling_arm64" >> "$GITHUB_ENV"
+          echo "MESA_RELEASE_NAME_SUFFIX=${version}-${build_date}_ubuntu_rolling_amd64" >> "$GITHUB_ENV"
 
       - name: Build PanVK
         shell: bash
