@@ -790,7 +790,7 @@ kbase_subqueue_emit_job(struct panvk_gpu_queue *queue, uint32_t subqueue,
 
    if (dev->debug.decode_ctx && PANVK_DEBUG(DUMP)) {
       pandecode_user_msg(dev->debug.decode_ctx,
-         "\nSubqueue %d Ringbuffer Trampoline [job %lu, gpu_va: %lx, cpu=%p, Size %u bytes, to %lx]:\n",
+         "\nSubqueue %d Ringbuffer Trampoline [job %" PRIu64 ", gpu_va: %" PRIx64 ", cpu=%p, Size %u bytes, to %" PRIx64 "]:\n",
          subqueue, subq->kbase.emitted_jobs, subq->kbase.ringbuf_dev + offset,
          subq->kbase.ringbuf_cpu + offset, padded_size, stream_addr);
 
@@ -1012,8 +1012,8 @@ kbase_subqueue_wait_seqno(struct panvk_gpu_queue *queue, uint32_t subqueue,
             //    "\nSubqueue %d Ringbuffer Trampoline [job %lu, gpu_va: %lx, cpu=%p, Size %u bytes, to %lx]:\n",
             //    subqueue, subq->kbase.emitted_jobs, subq->kbase.ringbuf_dev + offset,
             //    subq->kbase.ringbuf_cpu + offset, padded_size, stream_addr);
-            mesa_logi("kbase: csf timeout on subqueue %d @ job %lu / %lu: insert %lu (gpu_va: %lx), extract %lu (gpu_va: %lx)"
-               ", last_job_offset %u (gpu_va: %lx), last_last_job_offset %u (gpu_va: %lx)",
+            mesa_logi("kbase: csf timeout on subqueue %d @ job %" PRIu64 " / %" PRIu64 ": insert %" PRIu64 " (gpu_va: %" PRIx64 "), extract %" PRIu64 " (gpu_va: %" PRIx64 ")"
+               ", last_job_offset %u (gpu_va: %" PRIx64 "), last_last_job_offset %u (gpu_va: %" PRIx64 ")",
                subqueue, cell->seqno, target_seqno, insert, subq->kbase.ringbuf_dev + insert,
                extract, subq->kbase.ringbuf_dev + extract,
                last_job_offset, subq->kbase.ringbuf_dev + last_job_offset,
@@ -1053,8 +1053,8 @@ kbase_subqueue_wait_seqno(struct panvk_gpu_queue *queue, uint32_t subqueue,
             //    "\nSubqueue %d Ringbuffer Trampoline [job %lu, gpu_va: %lx, cpu=%p, Size %u bytes, to %lx]:\n",
             //    subqueue, subq->kbase.emitted_jobs, subq->kbase.ringbuf_dev + offset,
             //    subq->kbase.ringbuf_cpu + offset, padded_size, stream_addr);
-            mesa_logi("kbase: csf error/potential timeout (error=%d) on subqueue %d @ job %lu / %lu: insert %lu (gpu_va: %lx), extract %lu (gpu_va: %lx)"
-               ", last_job_offset %u (gpu_va: %lx), last_last_job_offset %u (gpu_va: %lx)",
+            mesa_logi("kbase: csf error/potential timeout (error=%d) on subqueue %d @ job %" PRIu64 " / %" PRIu64 ": insert %" PRIu64 " (gpu_va: %" PRIx64 "), extract %" PRIu64 " (gpu_va: %" PRIx64 ")"
+               ", last_job_offset %u (gpu_va: %" PRIx64 "), last_last_job_offset %u (gpu_va: %" PRIx64 ")",
                error_type, subqueue, cell->seqno, target_seqno, insert, subq->kbase.ringbuf_dev + insert,
                extract, subq->kbase.ringbuf_dev + extract,
                last_job_offset, subq->kbase.ringbuf_dev + last_job_offset,

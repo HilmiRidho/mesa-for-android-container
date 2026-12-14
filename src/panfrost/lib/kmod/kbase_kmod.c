@@ -37,6 +37,7 @@
 #include <errno.h>
 #include <inttypes.h>
 #include <math.h>
+#include <stdalign.h>
 #include <fcntl.h>
 #include <linux/dma-buf.h>
 #include <linux/dma-heap.h>
@@ -2593,7 +2594,9 @@ kbase_kmod_import_dmabuf(struct pan_kmod_dev *dev,
    if (ret && (p_atomic_read(&import_layout) == 2 || errno == ENOTTY)) {
       union {
          struct {
-            uint64_t flags;
+            /* i386 only aligns uint64_t members to 4 bytes, which would
+             * shrink the union to 36 bytes and change the ioctl number. */
+            alignas(8) uint64_t flags;
             uint64_t phandle;
             uint32_t type;
             uint32_t padding;
@@ -2711,7 +2714,7 @@ kbase_kmod_import_dmabuf(struct pan_kmod_dev *dev,
       kbase_bo->nc_listed = true;
       simple_mtx_unlock(&kbase_dev->nc_lock);
    }
-   mesa_log(MESA_LOG_DEBUG, MESA_LOG_TAG, "kbase_kmod_bo_alloc_dmabuf: succeeded for %d, bo_size=%lu, handle=%u", kbase_bo->dmabuf_fd, bo_size, handle);
+   mesa_log(MESA_LOG_DEBUG, MESA_LOG_TAG, "kbase_kmod_bo_alloc_dmabuf: succeeded for %d, bo_size=%" PRIu64 ", handle=%u", kbase_bo->dmabuf_fd, bo_size, handle);
    mesa_log(MESA_LOG_DEBUG, MESA_LOG_TAG, "kbase: import flags=0x%llx -> va=0x%llx pages=%llu outflags=0x%llx",
              (unsigned long long)import_flags,
              (unsigned long long)req.out.gpu_va,
