@@ -1,4 +1,4 @@
-name: Build PanVK (Debian trixie amd64 .deb)
+name: Build PanVK (Debian trixie amd64 + i386 .deb)
 
 on:
   workflow_dispatch:
@@ -12,27 +12,37 @@ permissions:
   contents: read
 
 jobs:
-  debian-trixie-amd64:
+  # One shared date, so both .debs always get an identical version (required by Multi-Arch: same).
+  prepare:
     runs-on: ubuntu-24.04
-    container:
-      image: debian:trixie-slim
-      options: --privileged --user root
+    outputs:
+      build_date: ${{ steps.date.outputs.build_date }}
+    steps:
+      - id: date
+        run: echo "build_date=$(TZ=Asia/Shanghai date +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+  debian-trixie:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+            personality: linux64
+          - arch: i386
+            platform: linux/386
+            personality: linux32
 
     steps:
-      - name: Install dependencies
-        run: |
-          sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources
-          apt update
-          apt build-dep -y mesa
-          apt install -y git ccache libxfixes-dev libarchive-dev dpkg-dev
-
       - name: Cache ccache
         uses: actions/cache@v6
         with:
-          path: /root/.ccache
-          key: ccache-panvk-deb-${{ runner.arch }}-trixie-${{ github.run_id }}
+          path: ${{ runner.temp }}/ccache
+          key: ccache-panvk-deb-${{ matrix.arch }}-trixie-${{ github.run_id }}
           restore-keys: |
-            ccache-panvk-deb-${{ runner.arch }}-trixie-
+            ccache-panvk-deb-${{ matrix.arch }}-trixie-
 
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -40,15 +50,38 @@ jobs:
           ref: ${{ github.event.inputs.tag }}
           fetch-depth: 0
 
-      - name: Build PanVK
+      # JavaScript actions cannot run inside a 32-bit job container,
+      # so they stay on the host and only the build runs in Docker.
+      - name: Build PanVK .deb (${{ matrix.arch }})
         shell: bash
+        env:
+          TAG: ${{ github.event.inputs.tag }}
+          ARCH: ${{ matrix.arch }}
+          BUILD_DATE: ${{ needs.prepare.outputs.build_date }}
         run: |
-          export CCACHE_DIR=/root/.ccache
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ccache" "$GITHUB_WORKSPACE/out"
+
+          cat > "$RUNNER_TEMP/build.sh" <<'SCRIPT'
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+
+          sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources
+          apt-get update
+          apt-get build-dep -y mesa
+          apt-get install -y git ccache libxfixes-dev libarchive-dev dpkg-dev
+
+          test "$(dpkg --print-architecture)" = "$ARCH"
+          triplet=$(dpkg-architecture -qDEB_HOST_MULTIARCH)
+
+          export CCACHE_DIR=/ccache
           ccache --max-size=2G
-          cd "$GITHUB_WORKSPACE"
-          meson setup build/ \
+          git config --global --add safe.directory /src
+          cd /src
+
+          meson setup /tmp/build \
               --prefix=/usr/local \
-              --libdir=lib/x86_64-linux-gnu \
+              --libdir="lib/$triplet" \
               -Dplatforms=x11,wayland \
               -Dgallium-drivers= \
               -Dgallium-va=disabled \
@@ -74,26 +107,23 @@ jobs:
               -Dlmsensors=disabled \
               -Dandroid-libbacktrace=disabled \
               -Dbuildtype=release
-          ninja -C build/
+          ninja -C /tmp/build
           ccache --show-stats
 
-      - name: Build .deb
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$GITHUB_WORKSPACE"
           pkgroot=/tmp/panvk-pkg
-          DESTDIR="$pkgroot" meson install --no-rebuild -C build/
+          DESTDIR="$pkgroot" meson install --no-rebuild -C /tmp/build
 
           # Give the ICD its own name so it never clashes with mesa-vulkan-drivers' panfrost_icd.*.json.
           # The Vulkan loader also scans /usr/local/share/vulkan/icd.d by default.
           icd_dir="$pkgroot/usr/local/share/vulkan/icd.d"
+          icd="$icd_dir/panvk_kbase_icd.$ARCH.json"
+          # Keep the old x86_64 file name for the amd64 package.
+          if [ "$ARCH" = amd64 ]; then icd="$icd_dir/panvk_kbase_icd.x86_64.json"; fi
           icd_src=$(find "$icd_dir" -name 'panfrost_icd*.json' -print -quit)
           test -n "$icd_src"
-          mv "$icd_src" "$icd_dir/panvk_kbase_icd.x86_64.json"
-          cat "$icd_dir/panvk_kbase_icd.x86_64.json"
-          grep -q '"library_path": *"/usr/local/lib/x86_64-linux-gnu/libvulkan_panfrost.so"' \
-            "$icd_dir/panvk_kbase_icd.x86_64.json"
+          mv "$icd_src" "$icd"
+          cat "$icd"
+          grep -q "\"library_path\": *\"/usr/local/lib/$triplet/libvulkan_panfrost.so\"" "$icd"
 
           # Nothing may land outside /usr/local, or it could collide with Debian's mesa packages.
           stray=$(find "$pkgroot" -mindepth 1 -maxdepth 2 ! -path "$pkgroot/usr" ! -path "$pkgroot/usr/local")
@@ -101,12 +131,11 @@ jobs:
 
           # Debian versions cannot contain '-' in the upstream part; use '~' so devel sorts before release.
           upstream=$(grep -v '^[[:space:]]*$' VERSION | head -n1 | tr '-' '~')
-          build_date=$(TZ=Asia/Shanghai date +%Y%m%d)
-          version="${upstream}+${build_date}"
+          version="${upstream}+${BUILD_DATE}"
 
           # Let dpkg-shlibdeps work out the real library dependencies.
           work=/tmp/shlibs && mkdir -p "$work/debian"
-          printf 'Source: panvk\n\nPackage: panvk\nArchitecture: amd64\n' > "$work/debian/control"
+          printf 'Source: panvk\n\nPackage: panvk\nArchitecture: %s\n' "$ARCH" > "$work/debian/control"
           libs=$(find "$pkgroot" -type f -name '*.so*')
           depends=$(cd "$work" && dpkg-shlibdeps -O --ignore-missing-info $libs | sed -n 's/^shlibs:Depends=//p')
 
@@ -114,30 +143,41 @@ jobs:
           cat > "$pkgroot/DEBIAN/control" <<EOF
           Package: panvk
           Version: ${version}
-          Architecture: amd64
+          Architecture: ${ARCH}
+          Multi-Arch: same
           Maintainer: GitHub Actions <actions@github.com>
           Section: libs
           Priority: optional
           Depends: ${depends}, libvulkan1
           Description: PanVK Vulkan driver for Mali GPUs (kbase)
-           Mesa PanVK built for Debian trixie amd64 from ${{ github.event.inputs.tag }}.
-           Installed under /usr/local with its own ICD (panvk_kbase_icd.x86_64.json),
+           Mesa PanVK built for Debian trixie from ${TAG}.
+           Installed under /usr/local with its own ICD,
            so it can coexist with mesa-vulkan-drivers.
           EOF
-          sed -i 's/^          //' "$pkgroot/DEBIAN/control"
 
-          deb="panvk_${version}_debian_trixie_amd64.deb"
+          cd /out
+          deb="panvk_${version}_debian_trixie_${ARCH}.deb"
           dpkg-deb --root-owner-group --build "$pkgroot" "$deb"
           dpkg-deb --info "$deb"
           dpkg-deb --contents "$deb"
-          sha256sum "$deb" > sha256sums.txt
-          cat sha256sums.txt
+          sha256sum "$deb" > "sha256sums_${ARCH}.txt"
+          cat "sha256sums_${ARCH}.txt"
+          SCRIPT
+
+          docker run --rm --platform ${{ matrix.platform }} \
+            -e TAG -e ARCH -e BUILD_DATE \
+            -v "$GITHUB_WORKSPACE:/src" \
+            -v "$GITHUB_WORKSPACE/out:/out" \
+            -v "$RUNNER_TEMP/ccache:/ccache" \
+            -v "$RUNNER_TEMP/build.sh:/build.sh:ro" \
+            debian:trixie-slim ${{ matrix.personality }} bash /build.sh
 
       - name: Upload .deb
         uses: actions/upload-artifact@v7
         with:
-          name: panvk_debian_trixie_amd64
+          name: panvk_debian_trixie_${{ matrix.arch }}
           path: |
-            *.deb
-            sha256sums.txt
+            out/*.deb
+            out/sha256sums_*.txt
+          if-no-files-found: error
           retention-days: 90
